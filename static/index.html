@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1419" />
+  <title>Skaner</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap");
+
+    :root {
+      --bg: #0f1419;
+      --surface: #1a222c;
+      --border: #2a3544;
+      --text: #e8eef4;
+      --muted: #8b9aad;
+      --accent: #3d9cf9;
+      --success: #34d399;
+      --error: #f87171;
+      --radius: 16px;
+      --font: "DM Sans", system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    header {
+      padding: 1rem 1.25rem 0.5rem;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0.35rem 0 0;
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .camera-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.75rem 1rem;
+      min-height: 0;
+    }
+
+    #reader {
+      width: 100%;
+      max-width: 420px;
+      aspect-ratio: 1;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    #reader video {
+      object-fit: cover !important;
+    }
+
+    .panel {
+      padding: 1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom, 0));
+      background: linear-gradient(180deg, transparent, rgba(15, 20, 25, 0.92));
+    }
+
+    .last-label {
+      font-size: 0.6875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+
+    .last-code {
+      font-family: ui-monospace, "Cascadia Code", monospace;
+      font-size: 1rem;
+      word-break: break-all;
+      padding: 0.85rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      min-height: 3rem;
+      display: flex;
+      align-items: center;
+    }
+
+    .last-code.empty {
+      color: var(--muted);
+      font-family: var(--font);
+      font-size: 0.875rem;
+    }
+
+    .status {
+      margin-top: 0.75rem;
+      font-size: 0.8125rem;
+      min-height: 1.25rem;
+      color: var(--muted);
+    }
+
+    .status.ok {
+      color: var(--success);
+    }
+
+    .status.err {
+      color: var(--error);
+    }
+
+    .flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: rgba(52, 211, 153, 0.25);
+      opacity: 0;
+      transition: opacity 0.12s ease-out;
+      z-index: 100;
+    }
+
+    .flash.on {
+      opacity: 1;
+      transition: opacity 0.08s ease-in;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      opacity: 0;
+      padding: 0.65rem 1.25rem;
+      background: var(--surface);
+      border: 1px solid var(--success);
+      color: var(--success);
+      border-radius: 999px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      z-index: 101;
+      pointer-events: none;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  </style>
+</head>
+<body>
+  <div class="flash" id="flash" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status">Kod o‘qildi</div>
+
+  <header>
+    <h1>Skaner</h1>
+    <p>QR, EAN, UPC, Code128</p>
+  </header>
+
+  <div class="camera-wrap">
+    <div id="reader"></div>
+  </div>
+
+  <div class="panel">
+    <div class="last-label">Oxirgi kod</div>
+    <div class="last-code empty" id="lastCode">Hali skanerlanmagan</div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script>
+    (function () {
+      var API_URL = new URL("/scan", window.location.origin).href;
+      var REPEAT_MS = 1800;
+      var lastSent = "";
+      var lastSentAt = 0;
+      var toastTimer = null;
+      var flashTimer = null;
+
+      var elLast = document.getElementById("lastCode");
+      var elStatus = document.getElementById("status");
+      var elFlash = document.getElementById("flash");
+      var elToast = document.getElementById("toast");
+
+      function vibrate() {
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate(40);
+          } catch (e) {}
+        }
+      }
+
+      function flash() {
+        elFlash.classList.add("on");
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(function () {
+          elFlash.classList.remove("on");
+        }, 120);
+      }
+
+      function showToast(text) {
+        elToast.textContent = text;
+        elToast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          elToast.classList.remove("show");
+        }, 900);
+      }
+
+      function setStatus(msg, kind) {
+        elStatus.textContent = msg || "";
+        elStatus.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function onDecoded(decodedText) {
+        var now = Date.now();
+        if (decodedText === lastSent && now - lastSentAt < REPEAT_MS) {
+          return;
+        }
+        lastSent = decodedText;
+        lastSentAt = now;
+
+        elLast.textContent = decodedText;
+        elLast.classList.remove("empty");
+
+        vibrate();
+        flash();
+        showToast("Kod o‘qildi");
+
+        fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: decodedText }),
+        })
+          .then(function (res) {
+            if (res.ok) {
+              setStatus("API ga yuborildi", "ok");
+            } else {
+              setStatus("Server xatolik: " + res.status, "err");
+            }
+          })
+          .catch(function () {
+            setStatus("Tarmoq xatosi", "err");
+          });
+      }
+
+      var formatsToSupport =
+        typeof Html5QrcodeSupportedFormats !== "undefined"
+          ? [
+              Html5QrcodeSupportedFormats.QR_CODE,
+              Html5QrcodeSupportedFormats.EAN_13,
+              Html5QrcodeSupportedFormats.EAN_8,
+              Html5QrcodeSupportedFormats.UPC_A,
+              Html5QrcodeSupportedFormats.UPC_E,
+              Html5QrcodeSupportedFormats.CODE_128,
+            ]
+          : undefined;
+
+      var config = {
+        fps: 12,
+        formatsToSupport: formatsToSupport,
+        qrbox: function (vw, vh) {
+          var edge = Math.min(vw, vh);
+          var s = Math.floor(edge * 0.72);
+          return { width: s, height: s };
+        },
+      };
+
+      if (!formatsToSupport) {
+        delete config.formatsToSupport;
+      }
+
+      var html5QrCode = new Html5Qrcode("reader");
+
+      function startWithCamera(cameraCfg) {
+        return html5QrCode.start(cameraCfg, config, onDecoded, function () {});
+      }
+
+      Html5Qrcode.getCameras()
+        .then(function (devices) {
+          if (!devices || !devices.length) {
+            setStatus("Kamera topilmadi", "err");
+            return;
+          }
+          return startWithCamera({ facingMode: "environment" }).catch(
+            function () {
+              var back = devices.find(function (d) {
+                return /back|rear|environment|orqa/i.test(d.label);
+              });
+              var id = back ? back.id : devices[devices.length - 1].id;
+              return startWithCamera({ deviceId: { exact: id } });
+            }
+          );
+        })
+        .catch(function (err) {
+          setStatus(
+            (err && err.message) || "Kamera ochilmadi (HTTPS kerak)",
+            "err"
+          );
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "bar-code-scanner",
+  "private": true,
+  "description": "Asosiy server: Python (README.md). Ixtiyoriy: npm run serve-static — faqat UI papkasi.",
+  "scripts": {
+    "serve-static": "serve static -l 3000"
+  },
+  "devDependencies": {
+    "serve": "^14.2.4"
+  }
+}
